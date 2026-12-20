@@ -12,7 +12,8 @@ if(!['core','integration','non-electron','electron','full'].includes(suite))thro
 const electronFiles=new Set(['electron-health.test.mjs','functional-main.test.mjs','installation-renderer-health.test.mjs','mouse-activation.test.mjs','music-drag.test.mjs','native-noop.test.mjs','panel-display.test.mjs','panel-functional.test.mjs','panel-interaction.test.mjs','widget-interaction.test.mjs','native-audit.test.mjs']);
 const excluded={'legacy-bridge.test.mjs':'Not applicable: independent fork never upgrades original PowerShell GPT-Niang; migration/ bridge is intentionally absent. Source retained for audit.'};
 const core=new Set([
- 'audio-import.test.mjs','audio-preservation.test.mjs','build-config.test.mjs','core-parity.test.mjs','functional-lifecycle.test.mjs',
+ 'audio-import.test.mjs','audio-preservation.test.mjs','beta4-click-audio.test.mjs','beta4-hidden-surface.test.mjs','beta4-restart.test.mjs',
+ 'build-config.test.mjs','core-parity.test.mjs','functional-lifecycle.test.mjs',
  'headless-state-audit.test.mjs','interaction-optimizations.test.mjs','io-worker.test.mjs','menu-scene-sync.test.mjs',
  'migration-regressions.test.mjs','prerelease-version.test.mjs','renderer-dependencies.test.mjs','runtime-package.test.mjs',
  'setup-target.test.mjs','shape-lifecycle.test.mjs','update-cleanup.test.mjs','update-policy.test.mjs','update.test.mjs',
@@ -36,6 +37,8 @@ for(const [key,name] of Object.entries({USERPROFILE:'profile',HOME:'profile',APP
 }
 env.HOMEDRIVE=path.parse(env.USERPROFILE).root.replace(/[\\/]$/,'');env.HOMEPATH=env.USERPROFILE.slice(env.HOMEDRIVE.length);
 env.DSH_PROFILE='isolated-companion-tests';env.GPT_NIANG_CODEX_APP=path.join(temp,'absent.app');
+env.DSH_COMPANION_HIDDEN_TESTS=process.env.DSH_COMPANION_VISIBLE_TESTS==='1'?'0':'1';
+env.DSH_COMPANION_VISIBLE_TESTS=process.env.DSH_COMPANION_VISIBLE_TESTS==='1'?'1':'0';
 env.GPT_NIANG_LEGACY_ROOT=path.resolve(desktop,process.env.GPT_NIANG_LEGACY_ROOT??'../vendor/source/GPT-Niang-1.4.0-beta.3/gpt-niang-usage');
 env.NODE_OPTIONS=`--require=${JSON.stringify(path.join(desktop,'tests/fixtures/test-safety.cjs'))}`;
 const invocation=['--test','--test-concurrency=1','--test-timeout=120000','--test-reporter=tap',...files.map(name=>'tests/'+name)];

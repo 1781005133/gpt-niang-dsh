@@ -6,6 +6,15 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {normalizeLimits,freshness,readUsage,accountFingerprint} from '../runtime/usage.mjs';
 import {mergeUsageSnapshot} from '../runtime/refresh-queue.mjs';
+
+function closableFixture() {
+  const proc = new EventEmitter();
+  proc.stdin = new PassThrough(); proc.stdout = new PassThrough(); proc.stderr = new PassThrough();
+  proc.kill = () => {};
+  proc.stdin.once('end', () => proc.emit('close', 0, null));
+  return proc;
+}
+
 const w=(used=10,mins=300)=>({usedPercent:used,windowDurationMins:mins,resetsAt:2000000000});
 const individual=(overrides={})=>({limit:'4000',used:'2082.8820300102234',remainingPercent:48,resetsAt:2000000000,...overrides});
 test('Business personal cap works without primary or secondary windows',()=>{
@@ -60,8 +69,7 @@ test('personal reset and unknown amount fields remain unavailable, never invente
 test('personal cap survives the read-only RPC and account snapshot pipeline',async()=>{
   const calls=[];
   const spawnProcess=()=>{
-    const proc=new EventEmitter();
-    proc.stdin=new PassThrough();proc.stdout=new PassThrough();proc.stderr=new PassThrough();proc.kill=()=>{};
+    const proc=closableFixture();
     proc.stdin.on('data',chunk=>{
       for(const line of chunk.toString().trim().split('\n')){
         const request=JSON.parse(line);calls.push(request.method);
@@ -111,9 +119,7 @@ test('missing Codex executable returns a bounded actionable failure',async()=>{
 test('account read protocol error clears a snapshot whose account cannot be verified',async()=>{
   const calls=[];
   const spawnProcess=()=>{
-    const proc=new EventEmitter();
-    proc.stdin=new PassThrough();proc.stdout=new PassThrough();proc.stderr=new PassThrough();
-    proc.kill=()=>{};
+    const proc=closableFixture();
     let pending='';
     proc.stdin.on('data',chunk=>{
       pending+=chunk.toString();
@@ -139,8 +145,7 @@ test('account read protocol error clears a snapshot whose account cannot be veri
 function routingTimeoutServer(quotaResponse) {
   const calls=[];
   const spawnProcess=()=>{
-    const proc=new EventEmitter();
-    proc.stdin=new PassThrough();proc.stdout=new PassThrough();proc.stderr=new PassThrough();proc.kill=()=>{};
+    const proc=closableFixture();
     let pending='';
     proc.stdin.on('data',chunk=>{
       pending+=chunk.toString();let at;
@@ -233,8 +238,7 @@ test('account identity is attached even when the quota read fails',async()=>{
   const account={type:'chatgpt',email:'b@example.test',planType:'plus'};
   const seen=[];
   const spawnProcess=()=>{
-    const proc=new EventEmitter();
-    proc.stdin=new PassThrough();proc.stdout=new PassThrough();proc.stderr=new PassThrough();proc.kill=()=>{};
+    const proc=closableFixture();
     proc.stdin.on('data',chunk=>{
       for(const line of chunk.toString().trim().split('\n')) {
         const request=JSON.parse(line);
@@ -252,8 +256,7 @@ test('account identity is attached even when the quota read fails',async()=>{
 
 test('non-object JSON protocol messages are ignored without crashing the worker',async()=>{
   const spawnProcess=()=>{
-    const proc=new EventEmitter();
-    proc.stdin=new PassThrough();proc.stdout=new PassThrough();proc.stderr=new PassThrough();proc.kill=()=>{};
+    const proc=closableFixture();
     proc.stdin.on('data',()=>queueMicrotask(()=>proc.stdout.write('null\nfalse\n42\n[]\n')));
     return proc;
   };
@@ -264,8 +267,7 @@ test('non-object JSON protocol messages are ignored without crashing the worker'
 test('out-of-order quota responses cannot bypass account verification',async()=>{
   const account={type:'chatgpt',email:'verified@example.test',planType:'plus'};
   const spawnProcess=()=>{
-    const proc=new EventEmitter();
-    proc.stdin=new PassThrough();proc.stdout=new PassThrough();proc.stderr=new PassThrough();proc.kill=()=>{};
+    const proc=closableFixture();
     proc.stdin.on('data',chunk=>{
       for(const line of chunk.toString().trim().split('\n')) {
         const request=JSON.parse(line);

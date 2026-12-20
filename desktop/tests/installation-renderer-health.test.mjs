@@ -17,7 +17,8 @@ test('a live GUI cannot pass installation health before its renderer confirms re
  assert.equal(installationHealthy({...options,runtime:{...runtime,rendererReady:true}}),true);
 });
 const observeRenderer=process.env.COMPANION_RENDERER_OBSERVE==='1';
-test('the real widget exits cleanly after its loaded renderer crashes',{skip:process.platform!=='win32',timeout:observeRenderer?31000:18000},async t=>{
+const visibleTests=process.platform==='win32' && process.env.DSH_COMPANION_VISIBLE_TESTS==='1';
+test('the real widget exits cleanly after its loaded renderer crashes',{skip:!visibleTests,timeout:observeRenderer?31000:18000},async t=>{
  const root=fileURLToPath(new URL('../',import.meta.url)),data=fs.mkdtempSync(path.join(os.tmpdir(),'gpt-renderer-crash-'));
  t.after(()=>{assert.equal(path.dirname(data),path.resolve(os.tmpdir()));fs.rmSync(data,{recursive:true,force:true});});
  ownDataFixture(data);
@@ -41,7 +42,7 @@ test('the real widget exits cleanly after its loaded renderer crashes',{skip:pro
  assert.match(fs.readFileSync(path.join(data,'renderer-errors.log'),'utf8'),/Renderer exited: (?:crashed|killed)/);
  if(observeRenderer)assert.equal(JSON.parse(fs.readFileSync(path.join(data,'renderer-lifecycle.json'),'utf8')).legacyTotalExceeded,false,'Observation envelope is not a pass of the original global 12-second contract');
 });
-test('a sandboxed widget self-crash reaches the real product handler without force API',{skip:process.platform!=='win32',timeout:24000},async t=>{
+test('a sandboxed widget self-crash reaches the real product handler without force API',{skip:!visibleTests,timeout:24000},async t=>{
  const root=fileURLToPath(new URL('../',import.meta.url)),data=fs.mkdtempSync(path.join(os.tmpdir(),'gpt-renderer-self-crash-'));ownDataFixture(data);
  t.after(()=>{assert.equal(path.dirname(data),path.resolve(os.tmpdir()));fs.rmSync(data,{recursive:true,force:true});});
  fs.writeFileSync(path.join(data,'settings.json'),JSON.stringify({layoutVersion:2,followHost:false,soundOn:false,desktopTopmost:false}));

@@ -1,8 +1,25 @@
 import {resolveSetupTarget} from './core/setup-target.mjs';
 import path from 'node:path';import {spawn,spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+import fs from 'node:fs';
+import {inside} from './core/storage.mjs';
 import {applyCodexHomeArgument} from '../runtime/codex-home.mjs';
 async function main(){
- applyCodexHomeArgument(process.argv.slice(2));
+ const args = process.argv.slice(2);
+ if (args.includes('--restart')) {
+  if (args.length !== 1) throw Error('用法：重启独立龙娘.cmd（不接受其他参数）');
+  const installed = resolveSetupTarget();
+  if (!installed.existing) throw Error('请先安装独立龙娘。');
+  // An unpacked copy must use the installed, same-version coordinator.
+  const coordinator = inside(installed.target, 'src/core/restart.mjs');
+  if (!fs.existsSync(coordinator)) throw Error('当前安装版本不支持重启命令。');
+  const { requestRestart, waitForRestart } = await import(pathToFileURL(coordinator));
+  if (typeof requestRestart !== 'function' || typeof waitForRestart !== 'function') throw Error('已安装的重启入口不完整。');
+  await waitForRestart(requestRestart(installed.target, { dataDir: installed.dataDir }));
+  console.log('独立龙娘已重新就绪，DSH 未重启。');
+  return;
+ }
+ applyCodexHomeArgument(args);
  const explicit=process.argv.includes('--target'),target=explicit?null:resolveSetupTarget();
  if(process.argv.includes('--open')||process.argv.includes('--disable')||process.argv.includes('--uninstall')){
   if(!target?.existing)throw Error('请先运行安装GPT娘.cmd 完成安装');

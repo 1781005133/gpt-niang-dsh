@@ -37,6 +37,8 @@ import { normalizeHostSource } from '../runtime/host-source.mjs';
 import { readBridgeQuota } from '../runtime/companion-bridge.mjs';
 import { CompanionControls } from '../runtime/companion-controls.mjs';
 import { showCompanionRefreshFeedback } from '../runtime/companion-refresh-feedback.mjs';
+import { acceptRestart, requestRestart, waitForRestart } from './core/restart.mjs';
+import { createCompanionWindow } from './core/hidden-surface.mjs';
 import {VoiceCache,VoiceSynth,loadVoiceLines,normalizeVoiceSettings,pickVoiceLine,voiceCacheKey} from '../runtime/voice-notifier.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   args = process.argv.slice(2),
@@ -56,6 +58,9 @@ const candidate =
   preview = args.includes("--preview"),
   verify = args.includes("--verify") || args.includes("--verify-suite"),
   verifySuite = candidate && args.includes("--verify-suite");
+const hiddenTest = candidate && (args.includes('--hidden-test') ||
+  (process.env.DSH_COMPANION_VISIBLE_TESTS !== '1' && (verify || process.env.DSH_COMPANION_HIDDEN_TESTS === '1')));
+const createWindow = options => createCompanionWindow(BrowserWindow, options, hiddenTest);
 const candidateRoot = path.resolve(root, "..", "candidate");
 // This fork never imports the original companion's installation or personal state.
 const configuration = savedConfiguration ?? {};
@@ -266,7 +271,7 @@ async function run() {
   }});
   let bench = null;
   if (candidate && args.includes("--bench")) {
-    bench = new BrowserWindow({
+    bench = createWindow({
       width: 1150,
       height: 800,
       title: "GPT龙娘 · DSH独立版 · JavaScript 交互验证台",
@@ -276,7 +281,6 @@ async function run() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        offscreen: candidate && args.includes('--hidden-test'),
       },
     });
     host = native.handle(bench);
@@ -296,7 +300,7 @@ async function run() {
     );
   const colorEpoch = Date.now();
   let lastLampImage = "";
-  const win = new BrowserWindow({
+  const win = createWindow({
     title: 'GPT龙娘 · DSH独立版',
     width: 378,
     height: 378,
@@ -352,7 +356,16 @@ async function run() {
     shapeDetails = null,
     shapeError = null;
   const recovery = new OcclusionRecovery(native, handle);
-  function updateIdle(){return !stopping&&!blocked&&!dialogBusy&&!editorBusy&&!openingEditor&&!drag&&!music&&!temporary&&ioWorkers.size===0&&scene.collapsed;}
+  const canRestart = !candidate && !preview && !verify && args.includes('--installed');
+  let restartPendingUntil = 0;
+  function restartRefusal() {
+    if (stopping || !canRestart) return '只能重启正在运行的已安装独立龙娘。';
+    if (editor || editorBusy || openingEditor || dialogBusy || ioWorkers.size || drag || sizePreview)
+      return '请先完成编辑并关闭编辑窗口。';
+    if (updater.busy) return '独立龙娘正在更新，请稍后重试。';
+    return null;
+  }
+  function updateIdle(){return !stopping&&Date.now()>=restartPendingUntil&&!blocked&&!dialogBusy&&!editorBusy&&!openingEditor&&!drag&&!music&&!temporary&&ioWorkers.size===0&&scene.collapsed;}
   const updater = new Updater({
     root,
     dataDir,
@@ -370,7 +383,7 @@ async function run() {
       app.quit();
     },
   });
-  const lamp = new BrowserWindow({
+  const lamp = createWindow({
     title: 'GPT龙娘 · DSH独立版 · 音乐律动',
     width: 640,
     height: 480,
@@ -658,6 +671,9 @@ async function run() {
     }
     if (!host) host = native.findHost(config.hostSource);
   }
+  function hostVisible() {
+    return hiddenTest && bench ? !bench.isDestroyed() && !bench.isMinimized() : native.visible(host);
+  }
   function sync() {
     if (stopping || win.isDestroyed()) return;
     hostSelection();
@@ -667,7 +683,7 @@ async function run() {
       if (
         !temporary &&
         (!host ||
-          !native.visible(host) ||
+          !hostVisible() ||
           !ready ||
           !frame ||
           frame.right - frame.left < 64 * native.dpi(host) ||
@@ -679,7 +695,7 @@ async function run() {
       }
     } else {
       frame = frameForDesktop();
-      if (config.hostSource === 'dsh' || !host || (ready && native.visible(host))) desktopStarted = true;
+      if (config.hostSource === 'dsh' || !host || (ready && hostVisible())) desktopStarted = true;
       if (!preview && !desktopStarted) {
         setVisible(false);
         void probe();
@@ -852,7 +868,8 @@ async function run() {
     controls.start(visible);
   }
   const workerStarter = new WorkerStarter({ dataDir, launch: () => {
-    quotaWorker = spawnNode("watch.mjs", [configPath, String(process.pid), "--inherit-stop"]);
+    quotaWorker = spawnNode("watch.mjs", [configPath, String(process.pid), "--inherit-stop", "--owned-stdin"]);
+    quotaWorker.stdin.on('error', () => {}); // The worker may already have closed its pipe.
     quotaWorker.on("error", (e) => {
       status = { ok: false, queryOk: false, error: e.message };
       send();
@@ -1092,6 +1109,8 @@ async function run() {
       update: { ...updater.state, ...updater.preferences },
       placement: menuPlacement,
       version: app.getVersion(),
+      canRestart,
+      restarting: Date.now() < restartPendingUntil,
       runtimeVoice: {
         enabled: settings.voiceNotifyEnabled === true,
         ready: !!voice,
@@ -1172,7 +1191,7 @@ async function run() {
       direction,
     };
     let menuClosing=false;
-    menu = new BrowserWindow({
+    menu = createWindow({
       title: 'GPT龙娘 · DSH独立版 · 设置',
       width: Math.round(width),
       height: Math.round(height),
@@ -1189,7 +1208,6 @@ async function run() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        offscreen: candidate && args.includes('--hidden-test'),
       },
     });
     menu.on('close',()=>{menuClosing=true;});
@@ -1259,7 +1277,7 @@ async function run() {
     if (kind === "characters") await prepareGallery();
     if(kind==='usage')usageService.start();
     if(stopping)return;
-    editor = new BrowserWindow({
+    editor = createWindow({
       width: kind === 'usage' ? 820 : kind === "characters" ? 610 : 540,
       height: kind === 'usage' ? 720 : kind === "characters" ? 560 : kind === "audio" ? 620 : 480,
       frame: kind !== "characters",
@@ -1282,7 +1300,6 @@ async function run() {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        offscreen: candidate && args.includes('--hidden-test'),
       },
     });
     opened=editor;
@@ -1744,6 +1761,18 @@ async function run() {
         await updater.check("manual");
       } else if (name === "update-automatic") {
         updater.automatic(value === true);
+      } else if (name === 'restart') {
+        const refusal = restartRefusal();
+        if (refusal) throw Error(refusal);
+        const request = requestRestart(root, { dataDir });
+        restartPendingUntil = Date.now() + 33000;
+        try {
+          if (menu && !menu.isDestroyed()) menu.webContents.send('state', dialogState('menu'));
+          await waitForRestart(request);
+        } finally {
+          restartPendingUntil = 0;
+          if (!stopping && menu && !menu.isDestroyed()) menu.webContents.send('state', dialogState('menu'));
+        }
       } else if (name === "exit") {
         if (!candidate) {
           const identity = host ? native.identity(host) : null;
@@ -1825,6 +1854,13 @@ async function run() {
   void probe();
   const timer = setInterval(() => {
     try {
+      if (canRestart && !stopping && acceptRestart(root, dataDir, { pid: process.pid, refusal: restartRefusal })) {
+        // No pause flag: the installed supervisor will relaunch this widget normally.
+        // Any later user stop/pause is still honored by that same supervisor.
+        stopping = true;
+        app.quit();
+        return;
+      }
       sync();
       void probe();
       if (
@@ -2082,7 +2118,8 @@ async function run() {
     native.close();
     bridge.close();
     if (monitor) monitor.stdin.end();
-    if (quotaWorker) quotaWorker.kill();
+    // EOF asks this instance's worker to finish and reap its quota child.
+    if (quotaWorker && !quotaWorker.stdin.destroyed) quotaWorker.stdin.end();
     if (menu && !menu.isDestroyed()) menu.destroy();
     if (editor && !editor.isDestroyed()) editor.destroy();
     if (!lamp.isDestroyed()) lamp.destroy();

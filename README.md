@@ -2,7 +2,9 @@
 
 > **这是适配版，不是原创项目。** 龙娘挂件本体来自 **T7moris** 的 [GPT-Niang](https://github.com/T7moris/GPT-Niang/releases)（基线 `v1.4.0-beta.3`）；本仓库只做 **DeepSeek Harness（DSH）适配**与必要的独立化改造。完整署名、许可与再分发要求见[出处与署名](docs/ATTRIBUTION.md)。
 
-独立工程 **0.1.0-beta.2**，目标是完整保留 GPT-Niang v1.4.0-beta.3 Windows 龙娘功能，并通过受信任桥接使用现有DSH GPT/Codex订阅与会话数值。不是小鲸鱼换皮，不依赖小鲸鱼，不修改任何已安装插件或DSH源码。
+独立桌面版 **0.1.0-beta.10（预发行）**：在原有 Windows 龙娘功能和 DSH 桥接基础上，适配了 GPT-Niang `v1.4.0-beta.4` 的四项改动。它不是小鲸鱼换皮，不依赖小鲸鱼，也不修改 DSH 源码或其他已安装插件。
+
+[下载 Windows x64 预发行包](https://github.com/1781005133/gpt-niang-dsh/releases/tag/v0.1.0-beta.10) · [本版变更与验收范围](docs/BETA4-PORT.md)
 
 > 已在普通本地目录保持sandbox开启跑通真实角色、菜单和面板交互。安装、重启现有DSH、真实账号额度、音乐设备及多屏交互仍需另外确认；分层结果与尚未闭合问题见[验证记录](docs/VALIDATION-REPORT.md)，不把编译或模拟数据当作实机全部通过。
 >

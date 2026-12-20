@@ -23,7 +23,7 @@
 安装独立龙娘.cmd --check
 ```
 
-升级：解压新版后再次运行 `安装独立龙娘.cmd`，个人设置与导入素材保留。
+升级：从 [Releases](https://github.com/1781005133/gpt-niang-dsh/releases) 下载并解压新版，再次运行 `安装独立龙娘.cmd`，个人设置与导入素材保留。`0.1.0-beta.10` 起，可以从右键菜单或包内的 `重启独立龙娘.cmd` 单独重启挂件，不会重启 DSH。
 
 停用：运行 `停用独立龙娘.cmd`（停止程序、删除登录任务与快捷方式，**数据保留**）。
 
@@ -37,20 +37,9 @@
 
 1. 使用**桌面版** DSH（DeepSeek Harness），不是网页版；
 2. 已启用 GPT 订阅接入插件（`dsh-codex-subscription`）；
-3. 把发行包内的 `dsh-gpt-companion-bridge-<版本>.tgz` 安装到 DSH 的 `desktop` profile。
+3. 已有正常工作的 `dsh-gpt-companion-bridge` 时，直接继续使用；`beta.10` 桌面 ZIP 不附带、不更新桥接。
 
-桥接的安装方式随 DSH 版本变化，请使用**你的 DSH 版本自带的插件管理入口**安装该 tgz。安装后需要让 DSH 重新加载（通常重启 DSH 生效）。
-
-手工作业参考（仅在确认你的 DSH 使用该目录结构时采用）：
-
-```text
-1. 解压 tgz，把 package/ 下的内容放到一个独立目录，例如 %USERPROFILE%\.dsh\plugins\dsh-gpt-companion-bridge
-2. 在 desktop profile 的 package.json 增加依赖：
-   "dsh-gpt-companion-bridge": "link:<上一步的目录>"
-3. 在 dsh.profile.bundles 末尾追加 "dsh-gpt-companion-bridge"
-4. 在 profile 的 pnpm-lock.yaml 的 importers..dependencies 增加对应 3 行 link 记录
-5. 让 DSH 重新加载 profile
-```
+首次启用桥接时，按[独立桥接说明](../bridge/README.md)取得或构建单独的 `dsh-gpt-companion-bridge` 包，并使用**当前 DSH 版本自带的插件管理入口**安装到 `desktop` profile。桌面安装器不会操作 DSH 的 profile。
 
 **不要**把 DSH 的 Cookie、token、`auth.json` 交给挂件——桥接只通过 DSH 已认证连接生成的本机快照，不复制凭据。
 

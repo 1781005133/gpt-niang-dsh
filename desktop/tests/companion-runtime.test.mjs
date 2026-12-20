@@ -125,6 +125,19 @@ test('completion monitor baselines epochs, deduplicates sequence and fences disc
   assert.ok(events.every(event => event.source === 'dsh' && event.type === 'completion'));
 });
 
+test('a validated reconnect catches only a later completion, then deduplicates', t => {
+  const f = fixture(t), events = [], stateFile = path.join(f.directory, 'reconnect-cursor.json');
+  f.seq = 7; f.publish();
+  const monitor = new CompanionCompletionMonitor({ config: f.config, stateFile, now: () => f.now, onNotification: event => events.push(event) });
+  monitor.scan();
+  f.now += 25000; monitor.scan(); // The old host snapshot expired.
+  f.epoch = randomUUID(); f.instanceId = randomUUID(); f.seq = 1; f.publish();
+  monitor.scan(); monitor.scan();
+  assert.deepEqual(events.map(event => event.turnId), ['1']);
+  const reopened = new CompanionCompletionMonitor({ config: f.config, stateFile, now: () => f.now, onNotification: event => events.push(event) });
+  reopened.scan(); assert.equal(events.length, 1);
+});
+
 test('numeric mirror feeds inherited ledger and uses epoch scopes without inferring quota or prices', t => {
   const f = fixture(t); f.numeric(); f.publish(); const dataDir = path.join(f.directory, 'state');
   const mirror = syncCompanionLedgerSource(dataDir, f.config, f.now), ledger = new DshUsageLedger({ dataDir, codexHome: mirror.home });

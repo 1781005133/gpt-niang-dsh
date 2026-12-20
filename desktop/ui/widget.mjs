@@ -2,6 +2,7 @@ import { applyColors } from "./colors.mjs";
 import { MusicMotion, clamp } from "./music-motion.mjs";
 import { drawUnder, drawOver } from "./music-art.mjs";
 import { ClickSequence } from "./click-audio.mjs";
+import { ClipPlayer } from "./clip-player.mjs";
 import { ShapePublisher, alphaBounds } from "./shape.mjs";
 import { FrameStats } from "./frame-stats.mjs";
 const $ = (id) => document.getElementById(id),
@@ -29,7 +30,6 @@ let state = null,
   soundKey = "",
   soundBuffers = {},
   audioContext = null,
-  source = null,
   motion = null,
   audio = null,
   audioAt = 0,
@@ -56,7 +56,6 @@ const bubblePath = new Path2D(
 const shapePublisher = new ShapePublisher((value) => window.gpt.shape(value));
 const frameMonitor = new FrameStats();
 let lastFrameReport = 0;
-girlWrap.title = girl.title;
 function box(element, value) {
   for (const k of ["left", "top", "width", "height"])
     if (value[k] !== undefined) element.style[k] = value[k] + "px";
@@ -247,9 +246,9 @@ function installImage(image) {
 }
 async function preloadAudio(value) {
   const key = JSON.stringify(value);
-  if (key === soundKey) return;
+  if (clipPlayer.closed || key === soundKey) return;
   soundKey = key;
-  clickSounds.stop();soundBuffers={};
+  stopClickSounds();soundBuffers={};
   if (!audioContext) audioContext = new AudioContext();
   const prepared = {},decoded=new Map();
   for (const slot of ["press", "release"])
@@ -264,33 +263,27 @@ async function preloadAudio(value) {
         prepared[id] = null;
       }
     }
-  if (key !== soundKey) return;
-  clickSounds.stop();
+  if (clipPlayer.closed || key !== soundKey) return;
+  stopClickSounds();
   soundBuffers = prepared;
 }
+const clipPlayer = new ClipPlayer({ context: () => audioContext });
 const clickSounds = new ClickSequence({
-  play: (id) => {
-    try {
-      if (audioContext.state === "suspended") void audioContext.resume().catch(()=>{});
-      source = audioContext.createBufferSource();
-      source.buffer = soundBuffers[id];
-      const gain = audioContext.createGain();
-      gain.gain.value = state.settings.soundVolume;
-      source.connect(gain).connect(audioContext.destination);
-      const active=source;
-      active.onended=()=>{active.disconnect?.();gain.disconnect?.();if(source===active)source=null;active.onended=null;};
-      source.start();
-    } catch {}
-  },
-  stop: () => {
-    try {
-      const active=source;active?.stop();active?.onended?.();
-    } catch {}
-    source = null;
-  },
+  play: (id) => clipPlayer.play(soundBuffers[id], state.settings.soundVolume),
+  stop: (options) => clipPlayer.stop(options),
   available: (id) => !!soundBuffers[id],
   duration: (id) => soundBuffers[id]?.duration ?? 0,
   enabled: () => state?.settings.soundOn && state.settings.soundVolume > 0,
+});
+function stopClickSounds() {
+  clickSounds.stop({ immediate: true });
+}
+window.addEventListener("pagehide", (event) => {
+  stopClickSounds();
+  if (event.persisted) return;
+  clipPlayer.close();
+  soundBuffers = {};
+  // The independent edition shares audioContext with voice notifications.
 });
 function play(slot, preview = false) {
   if (preview) clickSounds.preview(slot);
@@ -378,7 +371,9 @@ function render(value) {
     quoteLayouts: value.quoteLayouts ?? state?.quoteLayouts,
   };
   if (state && (state.settings.soundOn !== value.settings.soundOn ||
-      state.settings.soundVolume !== value.settings.soundVolume)) clickSounds.stop();
+      state.settings.soundVolume !== value.settings.soundVolume ||
+      (!state.temporary && value.temporary) || (!state.blocked && value.blocked) ||
+      (state.visible && !value.visible) || state.music !== value.music)) stopClickSounds();
   if(pointer&&(value.temporary||value.blocked||!value.visible||(state&&state.music!==value.music)))cancelPointer();
   state = value;
   const l = value.layout;
@@ -633,7 +628,7 @@ function cancelPointer(event) {
   if (!pointer||(event&&event.pointerId!==pointer.id)) return;
   pointer = null;
   animatePress(false);
-  clickSounds.stop();
+  stopClickSounds();
   if (motion?.Held) motion.release();
   grab=null;
   holdCursor=null;
@@ -642,8 +637,12 @@ function cancelPointer(event) {
 }
 document.addEventListener('lostpointercapture',cancelPointer);
 document.addEventListener('pointercancel',cancelPointer);
-window.addEventListener('blur',()=>cancelPointer());
-document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelPointer();});
+function stopWindowInteraction() {
+  if (pointer) cancelPointer();
+  else stopClickSounds();
+}
+window.addEventListener('blur', stopWindowInteraction);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopWindowInteraction();});
 document.addEventListener("contextmenu", (event) => event.preventDefault());
 document.addEventListener("pointerleave", () => {
   if (!pointer) {

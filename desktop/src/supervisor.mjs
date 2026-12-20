@@ -11,6 +11,7 @@ import { processIdentity } from "../runtime/process-identity.mjs";
 import { pendingRecovery, ownerAlive } from "./core/update-transaction.mjs";
 import { cleanupFinishedUpdate, cleanupFinishedInstall, cleanupFinishedMigration } from "./core/update-cleanup.mjs";
 import {readInstallRecord,installFinished} from './core/install-recovery.mjs';
+import { restartAllowsLaunch } from './core/restart.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."),
   config = readJson(path.join(root, "installation.json"));
 if (!config?.dataDir || !samePath(config.appDir, root))
@@ -46,6 +47,9 @@ function tick() {
       if(Date.now()>=nextLaunch){nextLaunch=Date.now()+10000;const child=spawn(recovery.executable,[path.join(recovery.agent,"src","update-agent.mjs"),recovery.job,"--recover"],{cwd:recovery.agent,windowsHide:true,detached:true,stdio:"ignore",env:{...guiEnvironment(),ELECTRON_RUN_AS_NODE:"1"}});child.on("error",()=>{});child.unref();}
       return;
     }
+    // Check restart before the ordinary stale-host pause cleanup. In this
+    // handoff any newly written stop/pause marker takes priority.
+    if (!restartAllowsLaunch(root, dataDir)) return;
     const hostSettings=readJson(path.join(dataDir,"settings.json"));
     const source=hostSettings?.hostSource??config.hostSource??"dsh";
     const hosts = native.hosts(source),

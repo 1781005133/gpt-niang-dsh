@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {atomicJson} from './usage.mjs';
+import * as usageLifecycle from './usage.mjs';
 import {readUsageSource,normalizeHostSource} from './host-source.mjs';
 import {createRefreshQueue,mergeUsageSnapshot,readRefreshRequest} from './refresh-queue.mjs';
 import {acquireWorkerLock,processAlive,readJson} from './worker-state.mjs';
@@ -18,14 +19,14 @@ const parentPid=Number(process.argv[3]??0);
 if(!Number.isSafeInteger(parentPid) || parentPid<0)throw new Error('Invalid parent process id');
 const inheritStop=process.argv[4]==='--inherit-stop';
 const handoffSupported=process.platform==='darwin' || inheritStop;
-let refresh;
-const ipc=createPipeRefreshHandler(()=>{if(refresh)void refresh.request();});
-const lock=await acquireWorkerLock(config.dataDir,parentPid,{onLost:()=>process.exit(1),onConnection:ipc.onConnection});
+let refresh,heartbeat,closing=false;
+const ipc=createPipeRefreshHandler(()=>{if(refresh&&!closing)void refresh.request();});
+const lock=await acquireWorkerLock(config.dataDir,parentPid,{onLost:()=>void shutdown(1),onConnection:ipc.onConnection});
 if(!lock)process.exit(0);
 const statusFile=path.join(config.dataDir,'status.json');
 const healthFile=path.join(config.dataDir,'worker-status.json');
 const handoffFile=handoffSupported?path.join(config.dataDir,'worker-handoff-'+lock.owner.token+'.flag'):null;
-let status=null,requestToken=readRefreshRequest(path.join(config.dataDir,'refresh.flag')),lastActivity=Date.now(),heartbeat;
+let status=null,requestToken=readRefreshRequest(path.join(config.dataDir,'refresh.flag')),lastActivity=Date.now();
 const activeRequestIds=new Set();
 const initialStop=readRefreshRequest(path.join(config.dataDir,'stop.flag'));
 const save=data=>{atomicJson(statusFile,data);status=data;};
@@ -47,10 +48,22 @@ function exit() {
   try{lock.release();}catch{}
 }
 process.on('exit',exit);
-process.on('SIGTERM',()=>process.exit(0));
-process.on('SIGINT',()=>process.exit(0));
-if(parentPid && !processAlive(parentPid))process.exit(0);
+async function shutdown(code=0) {
+  if(closing)return;
+  closing=true;clearInterval(heartbeat);
+  try{await usageLifecycle.stopUsageQueries?.();}finally{process.exit(code);}
+}
+process.on('SIGTERM',()=>void shutdown());
+process.on('SIGINT',()=>void shutdown());
+// The GUI owns this pipe; EOF is the graceful shutdown signal on Windows.
+if(parentPid && process.argv.slice(4).includes('--owned-stdin')){
+  process.stdin.once('end',()=>void shutdown());
+  process.stdin.once('error',()=>void shutdown());
+  process.stdin.resume();
+}
+if(parentPid && !processAlive(parentPid))await shutdown();
 refresh=createRefreshQueue(async()=>{
+  if(closing)return;
   lastActivity=Date.now();
   const batch=readPendingRequests(config.dataDir);
   const pipeBatch=ipc.takeBatch();
@@ -65,6 +78,7 @@ refresh=createRefreshQueue(async()=>{
     const next=await readUsageSource(config,{onAccount:accountKey=>{
       if(status?.accountKey!==accountKey || !accountKey)save({ok:false,queryOk:false,accountKey,error:'正在读取当前账户额度…',windows:[],checkedAt:Date.now()});
     }});
+    if(closing)return; // A stopping worker must not publish or retry a cancelled query.
     if(normalizeHostSource(readJson(process.argv[2])?.hostSource)!==requestedSource){
       const switched={ok:false,queryOk:false,windows:[],clearPrevious:true,errorCode:'SOURCE_CHANGED',error:'数据来源已切换，请重试。'};
       ipc.complete(pipeBatch,switched);completeRequests(config.dataDir,batch,switched);
@@ -90,14 +104,19 @@ save({ok:false,queryOk:false,error:'正在读取当前账户额度…',windows:[
 health();
 if(parentPid)void refresh.request();
 heartbeat=setInterval(()=>{
-  if(widgetUpdating(config.dataDir)){completeRequests(config.dataDir,readPendingRequests(config.dataDir),updatingSnapshot());ipc.complete(ipc.takeBatch(),updatingSnapshot());process.exit(0);}
+  if(closing)return;
+  if(widgetUpdating(config.dataDir)){
+    try{completeRequests(config.dataDir,readPendingRequests(config.dataDir),updatingSnapshot());ipc.complete(ipc.takeBatch(),updatingSnapshot());}catch{}
+    void shutdown();
+    return;
+  }
   const handingOff=handoffFile && readRefreshRequest(handoffFile)!==null;
   const stop=readRefreshRequest(path.join(config.dataDir,'stop.flag'));
   const stopApplies=stopForOwner(stop);
   // Mac GUI startup opts in to inheriting old requests; other GUI callers retain their stop behavior.
-  if((parentPid && (!processAlive(parentPid) || (!inheritStop && stopApplies))) || (stopApplies && stop!==initialStop))process.exit(0);
+  if((parentPid && (!processAlive(parentPid) || (!inheritStop && stopApplies))) || (stopApplies && stop!==initialStop)){void shutdown();return;}
   if(handingOff){
-    if(!refresh.busy)process.exit(0);
+    if(!refresh.busy){void shutdown();return;}
     try{health();}catch{}
     return; // Finish the current query; leave new file requests for the next owner.
   }
@@ -111,7 +130,7 @@ heartbeat=setInterval(()=>{
   const pending=readPendingRequests(config.dataDir,now);
   if(requested)void refresh.request();
   else if(pending.some(request=>!activeRequestIds.has(request.id)) || (!refresh.busy && (normalizeHostSource(config.hostSource)==='dsh' ? now-refresh.lastRefresh>=1000 : active && now-refresh.lastRefresh>=60000)))void refresh.request();
-  if(!parentPid && !active && !refresh.busy && pending.length===0 && ipc.pendingCount===0 && now-lastActivity>=30000)process.exit(0);
+  if(!parentPid && !active && !refresh.busy && pending.length===0 && ipc.pendingCount===0 && now-lastActivity>=30000){void shutdown();return;}
   cleanRefreshResults(config.dataDir,now);
   try{health();}catch{}
 },1000);

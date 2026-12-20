@@ -14,7 +14,7 @@ test('a usage window creation failure stops accounting and preserves the menu fo
  const menu={close(){throw Error('menu must remain available');}};
  const c={stopping:false,menu,editor:null,openingEditor:false,blocked:false,resetSchedule(){},send(){},unblock(){c.blocked=!!c.menu;},
   usageService:{start(){started++;},close(){closed++;}},path,root,candidate:false,
-  BrowserWindow:class{constructor(){throw Error('window creation failed');}}};
+  createWindow(){throw Error('window creation failed');}};
  vm.createContext(c);vm.runInContext(code.slice(start,end),c);
  await assert.rejects(c.openEditor('usage'),/window creation failed/);
  assert.equal(started,1);assert.equal(closed,1);assert.equal(c.editor,null);assert.equal(c.menu,menu);assert.equal(c.openingEditor,false);

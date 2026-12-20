@@ -166,6 +166,11 @@ export function buildMenu(
   updateStatus.className='hint update-status';updateStatus.dataset.status=state.update.status??'idle';
   el("hr");
   const footer=el('div');footer.className='menu-footer';
+  if (state.canRestart) {
+    const restart = button('重启独立龙娘', 'restart', undefined, footer);
+    restart.disabled = updating || state.restarting === true;
+    if (state.restarting) restart.textContent = '重启中…';
+  }
   const exit = button("退出独立龙娘", "exit",undefined,footer);
   exit.className = "exit-action";
   const shortcut=el('span',undefined,footer);shortcut.className='shortcut-hint';

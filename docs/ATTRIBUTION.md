@@ -12,6 +12,7 @@
 | 基线版本 | `v1.4.0-beta.3`（Windows JavaScript 架构） |
 | 基线提交 | `285cb464ebc700be640ecc6a7be4ca3a05ba5371` |
 | 基线安装包 SHA256 | `83085ec3661e654fc06d731ba2b39880412752af11fc15cc637f9b4276e70aba` |
+| 后续四项适配 | [GPT-Niang v1.4.0-beta.4](https://github.com/T7moris/GPT-Niang/releases/tag/v1.4.0-beta.4)，提交 `41e324e9f2a8fbd7a8a4348e5fff7275cbe267b6`，见 [Beta.4 移植说明](BETA4-PORT.md) |
 
 请先到上游发布页了解原项目、查看更新与支持原作者。**本项目不代替上游，也不代表上游立场。**
 
